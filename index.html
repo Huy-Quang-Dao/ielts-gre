@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>IELTS Writing Lab</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>IELTS Writing Lab</h1>
+    <nav>
+      <button class="tab active" data-view="practice">Luyện viết câu</button>
+      <button class="tab" data-view="history">Lịch sử</button>
+      <button class="tab" data-view="settings">Cài đặt</button>
+    </nav>
+    <span id="sync-status" class="hint"></span>
+  </header>
+
+  <main>
+    <!-- ===== Luyện viết câu ===== -->
+    <section id="view-practice" class="view active">
+      <div id="no-key-warning" class="notice hidden">
+        Cậu chưa nhập API key. Vào tab <b>Cài đặt</b> để nhập trước nhé.
+      </div>
+
+      <details id="new-lesson" class="card" open>
+        <summary><b>Tạo bài mới</b></summary>
+        <label for="lesson-title">Tên bài / cấu trúc luyện tập</label>
+        <input id="lesson-title" type="text" placeholder="VD: Luyện tập cấu trúc S + V, V-ing" />
+
+        <label for="lesson-text">Các câu tiếng Việt</label>
+        <textarea id="lesson-text" rows="7" placeholder="Dán các câu tiếng Việt, mỗi câu một dòng hoặc đánh số 1. 2. 3.&#10;Có thể ghi gợi ý từ trong ngoặc, VD: Các trang mạng xã hội (social media) đã cách mạng hoá (revolutionized) việc giao tiếp..."></textarea>
+
+        <div class="actions">
+          <button id="start-lesson" class="primary">Bắt đầu</button>
+          <span class="hint">Một câu cũng được.</span>
+        </div>
+      </details>
+
+      <div id="lesson"></div>
+    </section>
+
+    <!-- ===== Lịch sử ===== -->
+    <section id="view-history" class="view">
+      <div id="stats" class="stats"></div>
+      <div id="history-list"></div>
+      <div class="actions">
+        <button id="export-btn">Xuất file (JSON)</button>
+        <label class="file-btn">Nhập file<input id="import-file" type="file" accept="application/json" hidden /></label>
+      </div>
+    </section>
+
+    <!-- ===== Cài đặt ===== -->
+    <section id="view-settings" class="view">
+      <h2>Claude</h2>
+      <label for="api-key">Anthropic API key</label>
+      <input id="api-key" type="password" placeholder="sk-ant-..." autocomplete="off" />
+      <p class="hint">Chỉ lưu trong trình duyệt này và gửi thẳng tới api.anthropic.com, không nằm trong code hay trên GitHub.</p>
+
+      <label for="model">Model</label>
+      <select id="model">
+        <option value="claude-opus-5-5">Claude Opus 5.5 (mặc định)</option>
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (rẻ hơn)</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 (rẻ nhất)</option>
+      </select>
+
+      <label for="target-band">Band mục tiêu</label>
+      <select id="target-band">
+        <option>6.0</option><option>6.5</option><option selected>7.0</option>
+        <option>7.5</option><option>8.0</option>
+      </select>
+
+      <h2>Lưu trữ trên GitHub (không bắt buộc)</h2>
+      <p class="hint">
+        Lưu lịch sử vào một file trong repo <b>private</b> riêng, để không mất dữ liệu và dùng được trên nhiều máy.
+        Cần một fine-grained token chỉ có quyền <i>Contents: Read and write</i> trên đúng repo đó.
+      </p>
+      <label for="gh-repo">Repo dữ liệu (owner/tên)</label>
+      <input id="gh-repo" type="text" placeholder="Huy-Quang-Dao/IELTS-data" />
+      <label for="gh-path">Đường dẫn file</label>
+      <input id="gh-path" type="text" placeholder="data/ielts.json" />
+      <label for="gh-token">GitHub token</label>
+      <input id="gh-token" type="password" placeholder="github_pat_..." autocomplete="off" />
+
+      <div class="actions">
+        <button id="save-settings" class="primary">Lưu</button>
+        <button id="sync-now">Đồng bộ ngay</button>
+        <span id="settings-saved" class="hint"></span>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
