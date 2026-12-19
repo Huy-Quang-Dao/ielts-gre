@@ -160,6 +160,29 @@ function resultHTML(r) {
     ${r.tip_vi ? `<p class="hint">💡 ${esc(r.tip_vi)}</p>` : ""}`;
 }
 
+/* ================= Ghi chú sau khi chấm ================= */
+const NOTE_FIELDS = [
+  { key: "rewrite", label: "Viết lại câu sau khi sửa", ph: "Tự viết lại câu sau khi xem phần chữa..." },
+  { key: "teacher", label: "Câu giáo viên sửa", ph: "Chép câu giáo viên sửa (VD trong video bài học)..." },
+  { key: "memo", label: "Ghi chú thêm", ph: "Từ vựng, cấu trúc cần nhớ..." },
+];
+const notesEditHTML = (it) => `
+  <div class="notes">
+    <div class="small-label">Ghi chú</div>
+    ${NOTE_FIELDS.map(
+      (f) => `<label class="note-label">${f.label}</label>
+      <textarea class="note" data-field="${f.key}" rows="2" placeholder="${f.ph}">${esc(it.notes?.[f.key] ?? "")}</textarea>`
+    ).join("")}
+  </div>`;
+const notesViewHTML = (it) => {
+  const rows = NOTE_FIELDS.filter((f) => it.notes?.[f.key]?.trim());
+  return rows.length
+    ? `<div class="notes">${rows
+        .map((f) => `<div class="small-label">${f.label}</div><div class="sentence note-view">${esc(it.notes[f.key])}</div>`)
+        .join("")}</div>`
+    : "";
+};
+
 /* ================= Bài tập ================= */
 // Tách đoạn dán vào thành từng câu: ưu tiên đánh số "1." / "1)", nếu không thì mỗi dòng một câu.
 function parseSentences(text) {
@@ -243,6 +266,7 @@ function renderLesson() {
           <span class="hint">Ctrl + Enter</span>
         </div>
         <div class="result">${resultHTML(it.result)}</div>
+        ${it.result ? notesEditHTML(it) : ""}
       </div>`
     )
     .join("");
@@ -307,11 +331,15 @@ $("add-vi").addEventListener("keydown", (e) => {
 const findItem = (itemId) => currentLesson()?.items.find((i) => i.id === itemId);
 
 $("items").addEventListener("input", (e) => {
-  if (!e.target.classList.contains("en")) return;
-  const item = findItem(e.target.closest(".item").dataset.id);
-  if (item) {
+  const item = findItem(e.target.closest(".item")?.dataset.id);
+  if (!item) return;
+  if (e.target.classList.contains("en")) {
     item.en = e.target.value; // lưu nháp
     saveLocal();
+  } else if (e.target.classList.contains("note")) {
+    (item.notes ??= {})[e.target.dataset.field] = e.target.value;
+    item.updatedAt = now();
+    touch(currentLesson()); // lưu + đồng bộ (đợi gõ xong 1.5 giây)
   }
 });
 $("items").addEventListener("click", (e) => {
@@ -344,6 +372,7 @@ async function gradeItem(el) {
     item.en = en;
     item.result = await grade({ title: lesson.title, vi: item.vi, en });
     item.gradedAt = now();
+    item.updatedAt = item.gradedAt;
     touch(lesson);
     if (currentLesson()?.id !== lesson.id) return; // đã rời bài trong lúc chờ
     renderLesson();
@@ -408,7 +437,7 @@ function renderHistory() {
           ${l.items
             .map(
               (it, i) => `<div class="entry"><div><b>${i + 1}.</b> ${esc(it.vi)}</div>
-                <div class="hint">${esc(it.en) || "<i>chưa làm</i>"}</div>${resultHTML(it.result)}</div>`
+                <div class="hint">${esc(it.en) || "<i>chưa làm</i>"}</div>${resultHTML(it.result)}${notesViewHTML(it)}</div>`
             )
             .join("")}
         </div>
@@ -477,7 +506,8 @@ function merge(a, b) {
     for (const it of l.items) {
       if (deleted.has(it.id)) continue;
       const p = items.get(it.id);
-      if (!p || (it.gradedAt ?? "") > (p.gradedAt ?? "") || (!p.en && it.en)) items.set(it.id, it);
+      const stamp = (x) => x.updatedAt ?? x.gradedAt ?? "";
+      if (!p || stamp(it) > stamp(p) || (!p.en && it.en)) items.set(it.id, it);
     }
     prev.items = [...items.values()];
     if ((l.updatedAt ?? "") > (prev.updatedAt ?? "")) prev.title = l.title;
@@ -541,7 +571,7 @@ async function syncGitHub(manual, attempt = 0) {
     if (manual) flash("Đồng bộ xong ✓");
     // làm mới màn hình đang mở
     if ($("view-history").classList.contains("active")) renderHistory();
-    else if (!document.activeElement?.classList.contains("en")) renderLesson();
+    else if (!document.activeElement?.closest?.("#items, .add-card")) renderLesson();
   } catch (err) {
     console.error(err);
     syncStatus("⚠ Chưa đồng bộ được");

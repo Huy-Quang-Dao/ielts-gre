@@ -142,3 +142,7 @@ progress { width: 90px; height: 6px; flex-shrink: 0; accent-color: var(--ok); }
 .item .vi .text { flex: 1; }
 .item .del-item { background: none; border: none; color: var(--muted); padding: 0 4px; font-size: .9rem; }
 .item .del-item:hover { color: var(--bad); }
+.notes { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.notes .note-label { font-weight: 500; font-size: .9rem; margin: 10px 0 4px; }
+.notes .note { font-size: .95rem; }
+.note-view { white-space: pre-wrap; background: #fbf7ee; }
