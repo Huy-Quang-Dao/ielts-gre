@@ -10,7 +10,7 @@ Trang luyện viết IELTS cá nhân, chạy trên GitHub Pages.
 ## Cài đặt lần đầu
 1. Lấy API key tại https://console.anthropic.com (cần nạp credit; gói Claude.ai Pro/Max không dùng cho API).
 2. Mở trang → tab **Cài đặt** → dán key → Lưu.
-3. (Nên làm) Tạo repo private `IELTS-data`, tạo fine-grained token chỉ cho repo đó với quyền *Contents: Read and write*, rồi điền vào phần "Lưu trữ trên GitHub".
+3. (Nên làm) Dùng một repo **private** (VD `Huy-Quang-Dao/IELTS`) để chứa dữ liệu, tạo fine-grained token chỉ cho repo đó với quyền *Contents: Read and write*, rồi điền vào phần "Lưu trữ trên GitHub".
 
 API key và token chỉ lưu trong trình duyệt (localStorage), không nằm trong repo.
 
