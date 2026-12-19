@@ -171,45 +171,72 @@ function parseSentences(text) {
 }
 
 const currentLesson = () => data.lessons.find((l) => l.id === get(LS.current));
-
-$("start-lesson").addEventListener("click", () => {
-  const sentences = parseSentences($("lesson-text").value);
-  if (!sentences.length) return alert("Dán ít nhất một câu tiếng Việt nhé.");
-  const lesson = {
-    id: uid(),
-    title: $("lesson-title").value.trim() || "Luyện viết câu",
-    createdAt: now(),
-    updatedAt: now(),
-    items: sentences.map((vi) => ({ id: uid(), vi, en: "", result: null, gradedAt: null })),
-  };
-  data.lessons.unshift(lesson);
-  saveLocal();
-  set(LS.current, lesson.id);
-  $("lesson-title").value = "";
-  $("lesson-text").value = "";
-  $("new-lesson").open = false;
+const openLesson = (id) => {
+  set(LS.current, id);
   renderLesson();
+};
+const closeLesson = () => {
+  localStorage.removeItem(LS.current);
+  renderLesson();
+};
+const touch = (lesson) => {
+  lesson.updatedAt = now();
+  saveLocal();
   scheduleSync();
+};
+
+/* ---- Danh sách bài ---- */
+function createLesson() {
+  const title = $("lesson-title").value.trim();
+  if (!title) return $("lesson-title").focus();
+  const lesson = { id: uid(), title, createdAt: now(), updatedAt: now(), items: [] };
+  data.lessons.unshift(lesson);
+  $("lesson-title").value = "";
+  touch(lesson);
+  openLesson(lesson.id);
+  $("add-vi").focus();
+}
+$("create-lesson").addEventListener("click", createLesson);
+$("lesson-title").addEventListener("keydown", (e) => e.key === "Enter" && createLesson());
+
+function renderLessonList() {
+  $("lesson-list").innerHTML = data.lessons.length
+    ? data.lessons
+        .map((l) => {
+          const done = l.items.filter((i) => i.result).length;
+          return `
+      <div class="card lesson-card" data-open="${esc(l.id)}">
+        <div>
+          <h3>${esc(l.title)}</h3>
+          <div class="hint">${new Date(l.createdAt).toLocaleDateString("vi-VN")} · ${done}/${l.items.length} câu đã chấm</div>
+        </div>
+        <progress max="${l.items.length || 1}" value="${done}"></progress>
+      </div>`;
+        })
+        .join("")
+    : `<p class="hint">Chưa có bài nào. Tạo bài đầu tiên ở trên nhé.</p>`;
+}
+$("lesson-list").addEventListener("click", (e) => {
+  const card = e.target.closest("[data-open]");
+  if (card) openLesson(card.dataset.open);
 });
 
+/* ---- Một bài ---- */
 function renderLesson() {
   const lesson = currentLesson();
-  if (!lesson) {
-    $("lesson").innerHTML = "";
-    $("new-lesson").open = true;
-    return;
-  }
+  $("lesson-list-view").classList.toggle("hidden", !!lesson);
+  $("lesson-view").classList.toggle("hidden", !lesson);
+  if (!lesson) return renderLessonList();
+
   const done = lesson.items.filter((i) => i.result).length;
-  $("lesson").innerHTML = `
-    <div class="lesson-head">
-      <h2>${esc(lesson.title)}</h2>
-      <span class="hint">${done}/${lesson.items.length} câu đã chấm</span>
-    </div>
-    ${lesson.items
-      .map(
-        (it, i) => `
+  $("lesson-name").textContent = lesson.title;
+  $("lesson-progress").textContent = `${done}/${lesson.items.length} câu đã chấm`;
+  $("items").innerHTML = lesson.items
+    .map(
+      (it, i) => `
       <div class="card item ${it.result ? "done" : ""}" data-id="${esc(it.id)}">
-        <div class="vi"><span class="num">${i + 1}.</span>${esc(it.vi)}</div>
+        <div class="vi"><span class="num">${i + 1}.</span><span class="text">${esc(it.vi)}</span>
+          <button class="del-item" title="Xoá câu này">✕</button></div>
         <textarea class="en" rows="2" placeholder="Bản dịch tiếng Anh của cậu...">${esc(it.en)}</textarea>
         <div class="actions">
           <button class="primary grade">${it.result ? "Chấm lại" : "Chấm & chữa"}</button>
@@ -217,27 +244,92 @@ function renderLesson() {
         </div>
         <div class="result">${resultHTML(it.result)}</div>
       </div>`
-      )
-      .join("")}`;
+    )
+    .join("");
 }
 
-// Lưu nháp bản dịch khi gõ
-$("lesson").addEventListener("input", (e) => {
+$("back-to-list").addEventListener("click", closeLesson);
+$("rename-lesson").addEventListener("click", () => {
+  const lesson = currentLesson();
+  const title = prompt("Tên bài mới:", lesson.title)?.trim();
+  if (!title) return;
+  lesson.title = title;
+  touch(lesson);
+  renderLesson();
+});
+$("delete-lesson").addEventListener("click", () => {
+  const lesson = currentLesson();
+  if (!confirm(`Xoá bài "${lesson.title}" và toàn bộ câu trong bài?`)) return;
+  data.lessons = data.lessons.filter((l) => l.id !== lesson.id);
+  (data.deleted ??= []).push(lesson.id);
+  saveLocal();
+  scheduleSync();
+  closeLesson();
+});
+
+/* ---- Thêm câu: từng câu hoặc nhiều câu ---- */
+let bulkMode = false;
+$("toggle-bulk").addEventListener("click", () => {
+  bulkMode = !bulkMode;
+  $("add-label").textContent = bulkMode ? "Dán nhiều câu tiếng Việt" : "Thêm câu tiếng Việt";
+  $("add-vi").rows = bulkMode ? 7 : 2;
+  $("add-vi").placeholder = bulkMode
+    ? "Mỗi câu một dòng, hoặc đánh số 1. 2. 3. như trong file Word"
+    : "Gõ một câu tiếng Việt (gợi ý từ để trong ngoặc, VD: mạng xã hội (social media))";
+  $("add-btn").textContent = bulkMode ? "Thêm tất cả" : "Thêm câu";
+  $("add-hint").textContent = bulkMode ? "" : "Enter để thêm · Shift + Enter xuống dòng";
+  $("toggle-bulk").textContent = bulkMode ? "Nhập từng câu" : "Dán nhiều câu một lúc";
+  $("add-vi").focus();
+});
+
+function addSentences() {
+  const lesson = currentLesson();
+  const raw = $("add-vi").value;
+  const sentences = bulkMode ? parseSentences(raw) : [raw.replace(/\s*\n\s*/g, " ").trim()].filter(Boolean);
+  if (!sentences.length) return $("add-vi").focus();
+  const added = sentences.map((vi) => ({ id: uid(), vi, en: "", result: null, gradedAt: null }));
+  lesson.items.push(...added);
+  $("add-vi").value = "";
+  touch(lesson);
+  renderLesson();
+  // chuyển con trỏ tới ô dịch của câu đầu tiên vừa thêm
+  document.querySelector(`.item[data-id="${added[0].id}"] .en`)?.focus();
+}
+$("add-btn").addEventListener("click", addSentences);
+$("add-vi").addEventListener("keydown", (e) => {
+  if (!bulkMode && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    addSentences();
+  }
+});
+
+/* ---- Dịch & chấm ---- */
+const findItem = (itemId) => currentLesson()?.items.find((i) => i.id === itemId);
+
+$("items").addEventListener("input", (e) => {
   if (!e.target.classList.contains("en")) return;
   const item = findItem(e.target.closest(".item").dataset.id);
-  item.en = e.target.value;
-  saveLocal();
+  if (item) {
+    item.en = e.target.value; // lưu nháp
+    saveLocal();
+  }
 });
-$("lesson").addEventListener("click", (e) => {
-  if (e.target.classList.contains("grade")) gradeItem(e.target.closest(".item"));
+$("items").addEventListener("click", (e) => {
+  const el = e.target.closest(".item");
+  if (e.target.classList.contains("grade")) return gradeItem(el);
+  if (e.target.classList.contains("del-item")) {
+    const lesson = currentLesson();
+    const item = findItem(el.dataset.id);
+    if (!confirm(`Xoá câu: "${item.vi}"?`)) return;
+    lesson.items = lesson.items.filter((i) => i.id !== item.id);
+    (data.deleted ??= []).push(item.id);
+    touch(lesson);
+    renderLesson();
+  }
 });
-$("lesson").addEventListener("keydown", (e) => {
+$("items").addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && e.target.classList.contains("en")) gradeItem(e.target.closest(".item"));
 });
-
-function findItem(itemId) {
-  return currentLesson()?.items.find((i) => i.id === itemId);
-}
 
 async function gradeItem(el) {
   const lesson = currentLesson();
@@ -252,13 +344,11 @@ async function gradeItem(el) {
     item.en = en;
     item.result = await grade({ title: lesson.title, vi: item.vi, en });
     item.gradedAt = now();
-    lesson.updatedAt = now();
-    saveLocal();
+    touch(lesson);
+    if (currentLesson()?.id !== lesson.id) return; // đã rời bài trong lúc chờ
     renderLesson();
-    // focus câu chưa chấm tiếp theo
-    const next = [...document.querySelectorAll("#lesson .item:not(.done) .en")][0];
-    next?.focus();
-    scheduleSync();
+    const next = document.querySelector("#items .item:not(.done) .en");
+    (next ?? $("add-vi")).focus();
   } catch (err) {
     console.error(err);
     out.innerHTML = `<div class="notice">${esc(describeError(err))}</div>`;
@@ -377,16 +467,20 @@ function merge(a, b) {
     if (deleted.has(l.id)) continue;
     const prev = byId.get(l.id);
     if (!prev) {
-      byId.set(l.id, structuredClone(l));
+      const copy = structuredClone(l);
+      copy.items = copy.items.filter((i) => !deleted.has(i.id));
+      byId.set(l.id, copy);
       continue;
     }
     // gộp từng câu: giữ bản chấm mới hơn
     const items = new Map(prev.items.map((i) => [i.id, i]));
     for (const it of l.items) {
+      if (deleted.has(it.id)) continue;
       const p = items.get(it.id);
       if (!p || (it.gradedAt ?? "") > (p.gradedAt ?? "") || (!p.en && it.en)) items.set(it.id, it);
     }
     prev.items = [...items.values()];
+    if ((l.updatedAt ?? "") > (prev.updatedAt ?? "")) prev.title = l.title;
     prev.updatedAt = [prev.updatedAt, l.updatedAt].sort().at(-1);
   }
   const lessons = [...byId.values()].sort((x, y) => y.createdAt.localeCompare(x.createdAt));

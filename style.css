@@ -125,3 +125,20 @@ details.card summary { cursor: pointer; }
 .history-item .entry { border-top: 1px solid var(--line); padding: 10px 0; }
 .history-item .tools { display: flex; gap: 6px; }
 .history-item .tools button { padding: 4px 10px; font-size: .85rem; }
+
+label.first { margin-top: 0; }
+.row-input { display: flex; gap: 8px; }
+.row-input input { flex: 1; }
+button.link { background: none; border: none; padding: 4px 0; color: var(--accent); font-weight: 500; }
+button.link.danger { color: var(--bad); }
+.right { margin-left: auto; }
+.lesson-tools { justify-content: flex-end; gap: 16px; }
+.add-card { border-style: dashed; }
+.lesson-card { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.lesson-card:hover { border-color: var(--accent); }
+.lesson-card h3 { margin: 0; }
+progress { width: 90px; height: 6px; flex-shrink: 0; accent-color: var(--ok); }
+.item .vi { display: flex; gap: 6px; align-items: flex-start; }
+.item .vi .text { flex: 1; }
+.item .del-item { background: none; border: none; color: var(--muted); padding: 0 4px; font-size: .9rem; }
+.item .del-item:hover { color: var(--bad); }

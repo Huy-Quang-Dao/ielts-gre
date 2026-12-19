@@ -26,21 +26,42 @@
         Cậu chưa nhập API key. Vào tab <b>Cài đặt</b> để nhập trước nhé.
       </div>
 
-      <details id="new-lesson" class="card" open>
-        <summary><b>Tạo bài mới</b></summary>
-        <label for="lesson-title">Tên bài / cấu trúc luyện tập</label>
-        <input id="lesson-title" type="text" placeholder="VD: Luyện tập cấu trúc S + V, V-ing" />
-
-        <label for="lesson-text">Các câu tiếng Việt</label>
-        <textarea id="lesson-text" rows="7" placeholder="Dán các câu tiếng Việt, mỗi câu một dòng hoặc đánh số 1. 2. 3.&#10;Có thể ghi gợi ý từ trong ngoặc, VD: Các trang mạng xã hội (social media) đã cách mạng hoá (revolutionized) việc giao tiếp..."></textarea>
-
-        <div class="actions">
-          <button id="start-lesson" class="primary">Bắt đầu</button>
-          <span class="hint">Một câu cũng được.</span>
+      <!-- Danh sách bài -->
+      <div id="lesson-list-view">
+        <div class="card">
+          <label for="lesson-title" class="first">Tạo bài mới</label>
+          <div class="row-input">
+            <input id="lesson-title" type="text" placeholder="Tên bài, VD: Lesson 1 – Cấu trúc S + V-ing" />
+            <button id="create-lesson" class="primary">Tạo bài</button>
+          </div>
         </div>
-      </details>
+        <div id="lesson-list"></div>
+      </div>
 
-      <div id="lesson"></div>
+      <!-- Một bài -->
+      <div id="lesson-view" class="hidden">
+        <button id="back-to-list" class="link">← Danh sách bài</button>
+        <div class="lesson-head">
+          <h2 id="lesson-name"></h2>
+          <span id="lesson-progress" class="hint"></span>
+        </div>
+        <div id="items"></div>
+
+        <div class="card add-card">
+          <label for="add-vi" class="first" id="add-label">Thêm câu tiếng Việt</label>
+          <textarea id="add-vi" rows="2" placeholder="Gõ một câu tiếng Việt (gợi ý từ để trong ngoặc, VD: mạng xã hội (social media))"></textarea>
+          <div class="actions">
+            <button id="add-btn" class="primary">Thêm câu</button>
+            <span id="add-hint" class="hint">Enter để thêm · Shift + Enter xuống dòng</span>
+            <button id="toggle-bulk" class="link right">Dán nhiều câu một lúc</button>
+          </div>
+        </div>
+
+        <div class="actions lesson-tools">
+          <button id="rename-lesson" class="link">Đổi tên bài</button>
+          <button id="delete-lesson" class="link danger">Xoá bài</button>
+        </div>
+      </div>
     </section>
 
     <!-- ===== Lịch sử ===== -->
