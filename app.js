@@ -259,12 +259,14 @@ function renderLesson() {
       (it, i) => `
       <div class="card item ${it.result ? "done" : ""}" data-id="${esc(it.id)}">
         <div class="vi"><span class="num">${i + 1}.</span><span class="text">${esc(it.vi)}</span>
-          <button class="del-item" title="Xoá câu này">✕</button></div>
+          <button class="icon-btn edit-item" title="Sửa câu tiếng Việt">✎</button>
+          <button class="icon-btn del-item" title="Xoá câu này">✕</button></div>
         <textarea class="en" rows="2" placeholder="Bản dịch tiếng Anh của cậu...">${esc(it.en)}</textarea>
         <div class="actions">
           <button class="primary grade">${it.result ? "Chấm lại" : "Chấm & chữa"}</button>
           <span class="hint">Ctrl + Enter</span>
         </div>
+        ${it.result && it.stale ? `<div class="notice">Câu tiếng Việt đã được sửa sau khi chấm. Bấm <b>Chấm lại</b> để chấm theo câu mới.</div>` : ""}
         <div class="result">${resultHTML(it.result)}</div>
         ${it.result ? notesEditHTML(it) : ""}
       </div>`
@@ -345,6 +347,9 @@ $("items").addEventListener("input", (e) => {
 $("items").addEventListener("click", (e) => {
   const el = e.target.closest(".item");
   if (e.target.classList.contains("grade")) return gradeItem(el);
+  if (e.target.classList.contains("edit-item")) return startEditVi(el);
+  if (e.target.classList.contains("save-vi")) return saveEditVi(el);
+  if (e.target.classList.contains("cancel-vi")) return renderLesson();
   if (e.target.classList.contains("del-item")) {
     const lesson = currentLesson();
     const item = findItem(el.dataset.id);
@@ -357,7 +362,44 @@ $("items").addEventListener("click", (e) => {
 });
 $("items").addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && e.target.classList.contains("en")) gradeItem(e.target.closest(".item"));
+  if (e.target.classList.contains("vi-edit")) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      saveEditVi(e.target.closest(".item"));
+    }
+    if (e.key === "Escape") renderLesson();
+  }
 });
+
+/* ---- Sửa câu tiếng Việt ---- */
+function startEditVi(el) {
+  const item = findItem(el.dataset.id);
+  const box = el.querySelector(".vi");
+  box.innerHTML = `
+    <div class="vi-editor">
+      <textarea class="vi-edit" rows="2">${esc(item.vi)}</textarea>
+      <div class="actions">
+        <button class="primary save-vi">Lưu</button>
+        <button class="cancel-vi">Huỷ</button>
+        <span class="hint">Enter để lưu · Esc để huỷ</span>
+      </div>
+    </div>`;
+  const ta = box.querySelector(".vi-edit");
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function saveEditVi(el) {
+  const item = findItem(el.dataset.id);
+  const vi = el.querySelector(".vi-edit").value.replace(/\s*\n\s*/g, " ").trim();
+  if (!vi) return el.querySelector(".vi-edit").focus();
+  if (vi !== item.vi) {
+    item.vi = vi;
+    item.updatedAt = now();
+    if (item.result) item.stale = true; // kết quả cũ chấm theo câu trước khi sửa
+    touch(currentLesson());
+  }
+  renderLesson();
+}
 
 async function gradeItem(el) {
   const lesson = currentLesson();
@@ -373,6 +415,7 @@ async function gradeItem(el) {
     item.result = await grade({ title: lesson.title, vi: item.vi, en });
     item.gradedAt = now();
     item.updatedAt = item.gradedAt;
+    delete item.stale;
     touch(lesson);
     if (currentLesson()?.id !== lesson.id) return; // đã rời bài trong lúc chờ
     renderLesson();

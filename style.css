@@ -140,8 +140,12 @@ button.link.danger { color: var(--bad); }
 progress { width: 90px; height: 6px; flex-shrink: 0; accent-color: var(--ok); }
 .item .vi { display: flex; gap: 6px; align-items: flex-start; }
 .item .vi .text { flex: 1; }
-.item .del-item { background: none; border: none; color: var(--muted); padding: 0 4px; font-size: .9rem; }
+.item .icon-btn { background: none; border: none; color: var(--muted); padding: 0 4px; font-size: .95rem; }
+.item .edit-item:hover { color: var(--accent); }
 .item .del-item:hover { color: var(--bad); }
+.vi-editor { flex: 1; }
+.vi-editor .actions { margin-top: 8px; }
+.item .notice { margin-top: 10px; }
 .notes { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .notes .note-label { font-weight: 500; font-size: .9rem; margin: 10px 0 4px; }
 .notes .note { font-size: .95rem; }
