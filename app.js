@@ -1,4 +1,4 @@
-import Anthropic from "https://esm.sh/@anthropic-ai/sdk@1.23.0";
+import Anthropic from "./vendor/anthropic-sdk-1.23.0.js"; // SDK chính thức, lưu sẵn trong repo (không tải từ CDN)
 
 /* =========================================================
    Dữ liệu
@@ -151,7 +151,7 @@ function resultHTML(r) {
         .join("")}</ul>`
     : `<p>Không có lỗi nào 🎉</p>`;
   return `
-    <div><span class="badge ${r.verdict}">${VERDICT[r.verdict] ?? esc(r.verdict)}</span><span class="badge band">Band ~${esc(r.band)}</span></div>
+    <div><span class="badge ${esc(r.verdict)}">${VERDICT[r.verdict] ?? esc(r.verdict)}</span><span class="badge band">Band ~${esc(r.band)}</span></div>
     ${errs}
     ${r.errors.length ? `<div class="small-label">Câu của cậu, đã sửa</div><div class="sentence">${esc(r.corrected)}</div>` : ""}
     <div class="small-label">Phiên bản IELTS gợi ý</div>
@@ -208,7 +208,7 @@ function renderLesson() {
     ${lesson.items
       .map(
         (it, i) => `
-      <div class="card item ${it.result ? "done" : ""}" data-id="${it.id}">
+      <div class="card item ${it.result ? "done" : ""}" data-id="${esc(it.id)}">
         <div class="vi"><span class="num">${i + 1}.</span>${esc(it.vi)}</div>
         <textarea class="en" rows="2" placeholder="Bản dịch tiếng Anh của cậu...">${esc(it.en)}</textarea>
         <div class="actions">
@@ -303,15 +303,15 @@ function renderHistory() {
         .map((l) => {
           const done = l.items.filter((i) => i.result).length;
           return `
-      <div class="card history-item" data-id="${l.id}">
+      <div class="card history-item" data-id="${esc(l.id)}">
         <div class="row">
           <div>
             <h3>${esc(l.title)}</h3>
             <div class="meta hint">${new Date(l.createdAt).toLocaleString("vi-VN")} · ${done}/${l.items.length} câu</div>
           </div>
           <div class="tools">
-            <button data-open="${l.id}">Mở lại</button>
-            <button class="danger" data-del="${l.id}">Xoá</button>
+            <button data-open="${esc(l.id)}">Mở lại</button>
+            <button class="danger" data-del="${esc(l.id)}">Xoá</button>
           </div>
         </div>
         <div class="detail">
