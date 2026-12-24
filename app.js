@@ -1,38 +1,22 @@
-import Anthropic from "./vendor/anthropic-sdk-1.23.0.js"; // SDK chính thức, lưu sẵn trong repo (không tải từ CDN)
+import { LS, get, set, now, uid, $, esc, dayKey, askClaude, describeError, ghConfig, ghGet, ghPut, syncStatus } from "./core.js?v=6";
+import { renderVocab, initVocab, syncVocab } from "./vocab.js?v=6";
 
 /* =========================================================
-   Dữ liệu
+   Dữ liệu phần Viết câu
    data = { version: 1, lessons: [ { id, title, createdAt, updatedAt,
-            items: [ { id, vi, en, result, gradedAt } ] } ] }
+            items: [ { id, vi, en, result, gradedAt } ] } ], deleted: [ids] }
    ========================================================= */
-const LS = {
-  apiKey: "ielts.apiKey",
-  model: "ielts.model",
-  band: "ielts.targetBand",
-  data: "ielts.data",
-  current: "ielts.currentLesson",
-  ghRepo: "ielts.ghRepo",
-  ghPath: "ielts.ghPath",
-  ghToken: "ielts.ghToken",
-};
-const get = (k, d = "") => localStorage.getItem(k) ?? d;
-const set = (k, v) => localStorage.setItem(k, v);
-
 let data = JSON.parse(get(LS.data, '{"version":1,"lessons":[]}'));
 const saveLocal = () => set(LS.data, JSON.stringify(data));
-const now = () => new Date().toISOString();
-const uid = () => crypto.randomUUID();
-
-const $ = (id) => document.getElementById(id);
-const esc = (s = "") =>
-  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /* ================= Điều hướng ================= */
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
 function showView(name) {
+  set(LS.tab, name);
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   if (name === "history") renderHistory();
+  if (name === "vocab") renderVocab();
   if (name === "practice") {
     $("no-key-warning").classList.toggle("hidden", !!get(LS.apiKey));
     renderLesson();
@@ -42,6 +26,7 @@ function showView(name) {
 /* ================= Cài đặt ================= */
 $("api-key").value = get(LS.apiKey);
 $("model").value = get(LS.model, "claude-opus-5-5");
+$("vocab-model").value = get(LS.vocabModel, "claude-sonnet-5-5");
 $("target-band").value = get(LS.band, "7.0");
 $("gh-repo").value = get(LS.ghRepo);
 $("gh-path").value = get(LS.ghPath, "data/ielts.json");
@@ -50,13 +35,17 @@ $("gh-token").value = get(LS.ghToken);
 $("save-settings").addEventListener("click", () => {
   set(LS.apiKey, $("api-key").value.trim());
   set(LS.model, $("model").value);
+  set(LS.vocabModel, $("vocab-model").value);
   set(LS.band, $("target-band").value);
   set(LS.ghRepo, $("gh-repo").value.trim());
   set(LS.ghPath, $("gh-path").value.trim() || "data/ielts.json");
   set(LS.ghToken, $("gh-token").value.trim());
   flash("Đã lưu ✓");
 });
-$("sync-now").addEventListener("click", () => syncGitHub(true));
+$("sync-now").addEventListener("click", () => {
+  syncGitHub(true);
+  syncVocab(true);
+});
 function flash(msg) {
   $("settings-saved").textContent = msg;
   setTimeout(() => ($("settings-saved").textContent = ""), 3000);
@@ -103,42 +92,13 @@ const RESULT_SCHEMA = {
   additionalProperties: false,
 };
 
-// Server-side refusal fallback: có cho Opus 5.5 và Sonnet 5.5, không có cho Haiku 5.5.
-const SUPPORTS_FALLBACK = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
-
-async function grade({ title, vi, en }) {
-  const apiKey = get(LS.apiKey);
-  if (!apiKey) throw new Error("Chưa có API key. Vào tab Cài đặt để nhập.");
-  const model = get(LS.model, "claude-opus-5-5");
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-  const params = {
-    model,
-    max_tokens: 16000,
+function grade({ title, vi, en }) {
+  return askClaude({
+    model: get(LS.model, "claude-opus-5-5"),
     system: SYSTEM_PROMPT,
-    output_config: { effort: "medium", format: { type: "json_schema", schema: RESULT_SCHEMA } },
-    messages: [
-      {
-        role: "user",
-        content: `Target band: ${get(LS.band, "7.0")}\nLesson: ${title || "(none)"}\nVietnamese: ${vi}\nMy English: ${en}`,
-      },
-    ],
-  };
-  const res = SUPPORTS_FALLBACK.has(model)
-    ? await client.beta.messages.create({ ...params, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" })
-    : await client.messages.create(params);
-
-  if (res.stop_reason === "refusal") throw new Error("Claude từ chối xử lý câu này. Thử diễn đạt lại nhé.");
-  if (res.stop_reason === "max_tokens") throw new Error("Phản hồi bị cắt giữa chừng. Thử lại nhé.");
-  return JSON.parse(res.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
-}
-
-function describeError(err) {
-  if (err instanceof Anthropic.AuthenticationError) return "API key không hợp lệ. Kiểm tra lại trong Cài đặt.";
-  if (err instanceof Anthropic.PermissionDeniedError) return "Key không có quyền dùng model này.";
-  if (err instanceof Anthropic.RateLimitError) return "Gọi quá nhanh hoặc hết hạn mức. Đợi chút rồi thử lại.";
-  if (err instanceof Anthropic.APIConnectionError) return "Không kết nối được tới Anthropic. Kiểm tra mạng.";
-  if (err instanceof Anthropic.APIError) return `Lỗi API (${err.status ?? "?"}): ${err.message}`;
-  return err.message || String(err);
+    schema: RESULT_SCHEMA,
+    user: `Target band: ${get(LS.band, "7.0")}\nLesson: ${title || "(none)"}\nVietnamese: ${vi}\nMy English: ${en}`,
+  });
 }
 
 /* ================= Hiển thị kết quả ================= */
@@ -430,7 +390,6 @@ async function gradeItem(el) {
 }
 
 /* ================= Lịch sử ================= */
-const dayKey = (iso) => new Date(iso).toLocaleDateString("sv-SE"); // YYYY-MM-DD theo giờ máy
 
 function computeStats() {
   const graded = data.lessons.flatMap((l) => l.items.filter((i) => i.result));
@@ -561,60 +520,37 @@ function merge(a, b) {
 }
 
 /* ================= Đồng bộ GitHub ================= */
-const b64encode = (str) => {
-  const bytes = new TextEncoder().encode(str);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-};
-const b64decode = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
-
 let syncTimer = null;
 function scheduleSync() {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => syncGitHub(false), 1500);
 }
 
-function syncStatus(msg) {
-  $("sync-status").textContent = msg;
-}
-
 async function syncGitHub(manual, attempt = 0) {
-  const repo = get(LS.ghRepo);
-  const token = get(LS.ghToken);
-  const path = get(LS.ghPath, "data/ielts.json");
-  if (!repo || !token) {
+  const cfg = ghConfig();
+  if (!cfg) {
     if (manual) flash("Chưa cấu hình repo và token GitHub.");
     return;
   }
-  const url = `https://api.github.com/repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
-  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
   syncStatus("Đang đồng bộ…");
   try {
     // 1. Kéo bản trên GitHub (nếu có) và gộp
-    let sha;
-    const r = await fetch(url, { headers, cache: "no-store" });
-    if (r.ok) {
-      const file = await r.json();
-      sha = file.sha;
-      data = merge(data, JSON.parse(b64decode(file.content)));
+    const remote = await ghGet(cfg, cfg.path);
+    if (remote?.json) {
+      data = merge(data, remote.json);
       saveLocal();
-    } else if (r.status !== 404) {
-      throw new Error(`GitHub ${r.status}: ${(await r.json()).message}`);
     }
     // 2. Đẩy bản đã gộp lên
-    const put = await fetch(url, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({ message: `IELTS sync ${now()}`, content: b64encode(JSON.stringify(data, null, 1)), sha }),
-    });
-    if (put.status === 409 && attempt < 2) return syncGitHub(manual, attempt + 1); // máy khác vừa ghi, thử lại
-    if (!put.ok) throw new Error(`GitHub ${put.status}: ${(await put.json()).message}`);
+    const put = await ghPut(cfg, cfg.path, data, remote?.sha, `IELTS sync ${now()}`);
+    if (put.conflict) {
+      if (attempt < 2) return syncGitHub(manual, attempt + 1); // máy khác vừa ghi, thử lại
+      throw new Error("GitHub đang bận, thử lại sau nhé.");
+    }
     syncStatus(`Đã lưu lên GitHub · ${new Date().toLocaleTimeString("vi-VN")}`);
     if (manual) flash("Đồng bộ xong ✓");
     // làm mới màn hình đang mở
     if ($("view-history").classList.contains("active")) renderHistory();
-    else if (!document.activeElement?.closest?.("#items, .add-card")) renderLesson();
+    else if ($("view-practice").classList.contains("active") && !document.activeElement?.closest?.("#items, .add-card")) renderLesson();
   } catch (err) {
     console.error(err);
     syncStatus("⚠ Chưa đồng bộ được");
@@ -623,5 +559,7 @@ async function syncGitHub(manual, attempt = 0) {
 }
 
 /* ================= Khởi động ================= */
-showView(get(LS.apiKey) ? "practice" : "settings");
+initVocab();
+const startTab = get(LS.tab, "practice");
+showView(!get(LS.apiKey) ? "settings" : $(`view-${startTab}`) ? startTab : "practice");
 syncGitHub(false);
