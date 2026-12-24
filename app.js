@@ -1,5 +1,5 @@
-import { LS, get, set, now, uid, $, esc, dayKey, askClaude, describeError, ghConfig, ghGet, ghPut, syncStatus } from "./core.js?v=6";
-import { renderVocab, initVocab, syncVocab } from "./vocab.js?v=6";
+import { LS, get, set, now, uid, $, esc, dayKey, askClaude, describeError, ghConfig, ghGet, ghPut, syncStatus } from "./core.js?v=7";
+import { renderVocab, initVocab, syncVocab } from "./vocab.js?v=7";
 
 /* =========================================================
    Dữ liệu phần Viết câu

@@ -1,4 +1,4 @@
-import { LS, get, set, $, esc, dayKey, addDays, uid, now, askClaude, describeError, ghConfig, ghGet, ghPut, ghList, syncStatus } from "./core.js?v=6";
+import { LS, get, set, $, esc, dayKey, addDays, uid, now, askClaude, describeError, ghConfig, ghGet, ghPut, ghList, syncStatus } from "./core.js?v=7";
 
 /* =========================================================
    TỪ VỰNG
@@ -10,13 +10,16 @@ import { LS, get, set, $, esc, dayKey, addDays, uid, now, askClaude, describeErr
      settings: { daily, deck, t },  best: { rain, sprint, memory, match }
    cards (IndexedDB + GitHub data/vocab-cards/<chữ cái>.json) = thẻ từ Claude soạn
    ========================================================= */
-const LISTS_URL = "vocab/lists.json?v=6";
+const LISTS_URL = "vocab/lists.json?v=7";
 const EMPTY = () => ({ version: 1, words: {}, decks: [], log: {}, settings: { daily: 50, deck: "ngsl", t: 0 }, best: {}, deleted: [] });
 
 let V = { ...EMPTY(), ...JSON.parse(get(LS.vocab, "{}")) };
 let cards = {};
 let cardShas = {};
 let lists = { decks: [] };
+// Thư viện bộ từ lớn (Oxford, AWL, BNC/COCA, VUS, Flyer...) nằm trong repo private: data/vocab-library.json
+let library = { decks: [] };
+let librarySha = "";
 const dirty = new Set(JSON.parse(get(LS.vocabDirty, "[]")));
 
 const key = (w) => String(w).trim().toLowerCase().replace(/\s+/g, " ");
@@ -56,9 +59,12 @@ const ready = (async () => {
   try {
     cards = (await idb.get("cards")) ?? {};
     cardShas = (await idb.get("shas")) ?? {};
+    library = (await idb.get("library")) ?? { decks: [] };
+    librarySha = (await idb.get("librarySha")) ?? "";
   } catch (err) {
     console.error(err);
   }
+  if (dropLibraryDupes()) saveV(false);
   try {
     lists = await (await fetch(LISTS_URL)).json();
   } catch (err) {
@@ -151,10 +157,26 @@ const dueWords = () =>
 const learnedWords = () => Object.keys(V.words).filter(isLearned);
 
 /* ---------- Bộ từ ---------- */
-const allDecks = () => [...lists.decks.map((d) => ({ ...d, builtin: true })), ...V.decks];
+const allDecks = () => {
+  const libIds = new Set(library.decks.map((d) => d.id));
+  return [
+    ...lists.decks.map((d) => ({ ...d, builtin: true })),
+    ...library.decks.map((d) => ({ ...d, builtin: true })),
+    ...V.decks.filter((d) => !libIds.has(d.id)),
+  ];
+};
+// Bộ từ đã chuyển sang thư viện thì bỏ bản cũ trong tiến độ (cho file tiến độ nhẹ)
+function dropLibraryDupes() {
+  const libIds = new Set(library.decks.map((d) => d.id));
+  const dupes = V.decks.filter((d) => libIds.has(d.id)).map((d) => d.id);
+  if (!dupes.length) return false;
+  V.decks = V.decks.filter((d) => !libIds.has(d.id));
+  V.deleted = [...new Set([...(V.deleted ?? []), ...dupes])];
+  return true;
+}
 const activeDeck = () => allDecks().find((d) => d.id === V.settings.deck) ?? allDecks()[0];
 const nextNew = (n, skip = 0, deck = activeDeck()) => (deck ? deck.words.filter(isNew).slice(skip, skip + n) : []);
-const userMeaning = (k) => V.decks.find((d) => d.vi?.[k])?.vi[k] ?? "";
+const userMeaning = (k) => V.decks.find((d) => d.vi?.[k])?.vi[k] ?? library.decks.find((d) => d.vi?.[k])?.vi[k] ?? "";
 const deckProgress = (d) => d.words.filter((w) => !isNew(w)).length;
 
 /* ---------- Thẻ từ do Claude soạn ---------- */
@@ -386,6 +408,8 @@ function home(el) {
   const xp = totalXP();
   const learned = learnedWords().length;
   const known = Object.values(V.words).filter((s) => s.k).length;
+  const pool = new Set(allDecks().flatMap((d) => d.words.map(key)));
+  const have = Object.keys(V.words).filter((k) => V.words[k].s || V.words[k].k).length;
   el.innerHTML = `
     <div class="card v-hero">
       ${ring(lt.n, goal)}
@@ -419,6 +443,11 @@ function home(el) {
         <button data-act="filter">🧹 Lọc từ đã biết</button>
         <button data-act="book">📒 Sổ từ (${learned})</button>
       </div>
+    </div>
+
+    <div class="card bank-card">
+      <div><b>🏦 Kho từ: ${have.toLocaleString("vi-VN")} / 15.000</b> <span class="hint">từ đã học hoặc đã biết · kho có ${pool.size.toLocaleString("vi-VN")} từ</span></div>
+      <progress class="wide" max="15000" value="${Math.min(15000, have)}"></progress>
     </div>
 
     <h2 class="v-h2">🎮 Trò chơi</h2>
@@ -876,24 +905,49 @@ const EXTRACT_SCHEMA = {
   additionalProperties: false,
 };
 
+// Nhóm bộ từ theo nguồn: phần tên trước " · "
+function deckGroups(decks) {
+  const groups = new Map();
+  const act = activeDeck()?.id;
+  for (const d of decks) {
+    const name = d.title.includes(" · ") ? d.title.slice(0, d.title.indexOf(" · ")) : d.builtin ? "NGSL & NAWL" : "Bộ từ của cậu";
+    const g = groups.get(name) ?? { name, decks: [], total: 0, done: 0, open: false };
+    g.decks.push(d);
+    g.total += d.words.length;
+    g.done += deckProgress(d);
+    if (d.id === act || name === "Bộ từ của cậu") g.open = true;
+    groups.set(name, g);
+  }
+  return [...groups.values()];
+}
+
 function decksScreen(el) {
   const S = screen;
   const decks = allDecks();
   const userDecks = V.decks;
   el.innerHTML = `${backBtn}
     <h2 class="v-h2">📚 Bộ từ</h2>
-    ${decks
-      .map((d) => {
-        const p = deckProgress(d);
-        const active = d.id === activeDeck()?.id;
-        return `<div class="card deck-row ${active ? "active" : ""}">
-          <div class="deck-info"><h3>${esc(d.title)}</h3>
-            <progress max="${d.words.length}" value="${p}"></progress> <span class="hint">${p}/${d.words.length} từ${d.builtin ? "" : " · bộ của cậu"}</span></div>
-          <div class="deck-tools">
-            ${active ? `<span class="chip good">Đang học</span>` : `<button data-act="use" data-id="${esc(d.id)}">Học bộ này</button>`}
-            ${d.builtin ? "" : `<button class="danger" data-act="del" data-id="${esc(d.id)}">Xoá</button>`}
-          </div></div>`;
-      })
+    <p class="hint">Chọn một bộ để học. Từ trùng giữa các bộ chỉ cần học một lần, tiến độ tính chung.</p>
+    ${deckGroups(decks)
+      .map(
+        (g) => `<details class="deck-group" ${g.open ? "open" : ""}>
+          <summary><b>${esc(g.name)}</b> <span class="hint">${g.decks.length} bộ · ${g.done.toLocaleString("vi-VN")}/${g.total.toLocaleString("vi-VN")} từ</span></summary>
+          ${g.decks
+            .map((d) => {
+              const p = deckProgress(d);
+              const active = d.id === activeDeck()?.id;
+              const sub = d.title.includes(" · ") ? d.title.slice(d.title.indexOf(" · ") + 3) : d.title;
+              return `<div class="card deck-row ${active ? "active" : ""}">
+                <div class="deck-info"><h3>${esc(sub)}</h3>
+                  <progress max="${d.words.length}" value="${p}"></progress> <span class="hint">${p}/${d.words.length} từ</span></div>
+                <div class="deck-tools">
+                  ${active ? `<span class="chip good">Đang học</span>` : `<button data-act="use" data-id="${esc(d.id)}">Học bộ này</button>`}
+                  ${d.builtin ? "" : `<button class="danger" data-act="del" data-id="${esc(d.id)}">Xoá</button>`}
+                </div></div>`;
+            })
+            .join("")}
+        </details>`
+      )
       .join("")}
 
     <div class="card add-card">
@@ -1628,6 +1682,22 @@ function mergeCards(remote) {
 }
 const shardObj = (s) => Object.fromEntries(Object.entries(cards).filter(([k]) => shard(k) === s));
 
+// Kéo tiến độ trên GitHub về, gộp, rồi đẩy bản đã gộp lên
+async function ghPutVocab(cfg) {
+  const p = cfg.at("vocab.json");
+  for (let attempt = 0; ; attempt++) {
+    const remote = await ghGet(cfg, p);
+    if (remote?.json) {
+      V = mergeV(V, remote.json);
+      dropLibraryDupes();
+      saveV(false);
+    }
+    const res = await ghPut(cfg, p, V, remote?.sha, `vocab sync ${now()}`);
+    if (!res.conflict) return;
+    if (attempt >= 2) throw new Error("GitHub đang bận, thử lại sau nhé.");
+  }
+}
+
 let vTimer = null;
 let vRunning = false;
 let vAgain = false;
@@ -1646,23 +1716,30 @@ export async function syncVocab(manual) {
   vRunning = true;
   syncStatus("Đang đồng bộ…");
   try {
+    let pulled = false;
     // 1. tiến độ
-    const p = cfg.at("vocab.json");
-    for (let attempt = 0; ; attempt++) {
-      const remote = await ghGet(cfg, p);
-      if (remote?.json) {
-        V = mergeV(V, remote.json);
-        saveV(false);
+    await ghPutVocab(cfg);
+    // 2. thư viện bộ từ (chỉ tải khi file thay đổi)
+    const files = await ghList(cfg, cfg.dir);
+    const lib = files.find((f) => f.name === "vocab-library.json");
+    if (lib && lib.sha !== librarySha) {
+      const r = await ghGet(cfg, cfg.at("vocab-library.json"));
+      if (r?.json?.decks) {
+        library = r.json;
+        librarySha = r.sha;
+        await idb.set("library", library);
+        await idb.set("librarySha", librarySha);
+        pulled = true;
       }
-      const res = await ghPut(cfg, p, V, remote?.sha, `vocab sync ${now()}`);
-      if (!res.conflict) break;
-      if (attempt >= 2) throw new Error("GitHub đang bận, thử lại sau nhé.");
     }
-    // 2. thẻ từ: chỉ tải các file đã đổi, chỉ đẩy các file có thẻ mới
+    if (dropLibraryDupes()) {
+      saveV(false);
+      await ghPutVocab(cfg);
+    }
+    // 3. thẻ từ: chỉ tải các file đã đổi, chỉ đẩy các file có thẻ mới
     const dir = cfg.at("vocab-cards");
     const listing = await ghList(cfg, dir);
     const remoteSha = {};
-    let pulled = false;
     for (const f of listing) {
       const s = f.name.replace(/\.json$/, "");
       remoteSha[s] = f.sha;
@@ -1690,8 +1767,7 @@ export async function syncVocab(manual) {
     }
     saveCards();
     syncStatus(`Đã lưu lên GitHub · ${new Date().toLocaleTimeString("vi-VN")}`);
-    if (vocabVisible() && screen.name === "home") render();
-    else if (pulled && vocabVisible() && screen.name === "book") render();
+    if (vocabVisible() && (screen.name === "home" || (pulled && (screen.name === "book" || screen.name === "decks")))) render();
   } catch (err) {
     console.error(err);
     syncStatus("⚠ Chưa đồng bộ được từ vựng");
